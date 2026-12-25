@@ -31,9 +31,20 @@ def run_query(sql, params=()):
         conn.close()
 
 
+def get_discount_percent(subtotal):
+    """Discount slabs decided by the backend only, never by the customer."""
+    if subtotal >= 5000:
+        return 20
+    if subtotal >= 2000:
+        return 10
+    if subtotal >= 1500:
+        return 5
+    return 0
+
+
 # MODULE 1: ORDER AND BILLING
 
-# MENU 
+# MENU
 @app.get("/menu")
 def show_menu():
     conn = connect_db()
@@ -57,18 +68,10 @@ def create_order():
         return jsonify(error="Please send JSON data"), 400
 
     items = data.get("items")
-    discount_percent = data.get("discount_percent", 0)
     customer_name = data.get("customer_name")
 
     if type(items) != list or len(items) == 0:
         return jsonify(error="Order is empty"), 400
-
-    if type(discount_percent) != int and type(discount_percent) != float:
-        return jsonify(error="Discount must be a number"), 400
-
-    # "not (0 <= x <= 100)" also rejects NaN
-    if not (0 <= discount_percent <= 100):
-        return jsonify(error="Discount must be between 0 and 100"), 400
 
     if not isinstance(customer_name, str) or not customer_name.strip():
         customer_name = "Walk-in"
@@ -107,6 +110,7 @@ def create_order():
             order_lines.append([item_id, quantity, price, line_total])
 
         subtotal = round(subtotal, 2)
+        discount_percent = get_discount_percent(subtotal)
         discount = round(subtotal * discount_percent / 100, 2)
         total = round(subtotal - discount, 2)
 
@@ -123,7 +127,13 @@ def create_order():
             )
 
         conn.commit()
-        return jsonify(order_id=order_id, subtotal=subtotal, discount=discount, total=total), 201
+        return jsonify(
+            order_id=order_id,
+            subtotal=subtotal,
+            discount_percent=discount_percent,
+            discount=discount,
+            total=total
+        ), 201
 
     except mysql.connector.Error:
         conn.rollback()
@@ -133,7 +143,7 @@ def create_order():
         conn.close()
 
 
-# RECEIPT 
+# RECEIPT
 @app.get("/orders/<int:order_id>/receipt")
 def show_receipt(order_id):
     conn = connect_db()
@@ -169,7 +179,7 @@ def show_receipt(order_id):
     return jsonify(order)
 
 
-# MODULE 3: SALES REPORTS 
+# MODULE 3: SALES REPORTS
 
 def create_reports_table():
     """Creating table for Excel files."""
@@ -283,7 +293,7 @@ def show_reports():
 
 
 if __name__ == "__main__":
-    DB["password"] = "enter sql password" 
+    DB["password"] = "mysql password enter"
     create_reports_table()
 
     # runs in the background so that the server can work at the same time
